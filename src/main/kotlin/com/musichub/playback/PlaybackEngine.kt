@@ -157,7 +157,10 @@ class PlaybackEngine(
     private var radioStation: String? = null
     private var radioTitle: String? = null
     private var waveBatchId: String? = null
-    private var waveLoading = false
+    private var waveLoadingToken: Long? = null
+    private var waveWaiting = false
+    private var waveAtEnd = false
+    private val waveBatches = mutableMapOf<String, String?>()
     private val recentKeys = ArrayDeque<String>()
 
     // ---------- Текущее прослушивание (для отзывов волне) ----------
@@ -169,6 +172,7 @@ class PlaybackEngine(
     private var waveCounter = 0
     private var curFromWave = false
     private var curStation: String? = null
+    private var curBatchId: String? = null
 
     private val current: Track? get() = order.getOrNull(pos)?.let { queue.getOrNull(it) }
 
@@ -341,6 +345,7 @@ class PlaybackEngine(
             player.status().isPlaying -> { savePlayback(); player.controls().setPause(true); fadePlayer?.controls()?.setPause(true) }
             current == null -> Unit
             player.status().state() == uk.co.caprica.vlcj.player.base.State.PAUSED -> { player.controls().setPause(false); fadePlayer?.controls()?.setPause(false) }
+            waveMode && waveAtEnd -> { waveWaiting = true; maybeRefillWave() }
             else -> load(pos)
         }
         publish()
@@ -488,6 +493,7 @@ class PlaybackEngine(
                 }
                 finishCurrent()
                 beginRadio(WaveSource.YANDEX, station, title, batch.batchId, personalWave, token)
+                batch.tracks.forEach { waveBatches[it.key] = batch.batchId }
                 scope.launch { yandex.waveFeedback("radioStarted", batch.batchId, station = station) }
                 setRadioQueue(listOfNotNull(seed) + batch.tracks.filter { it.key != seed?.key })
                 if (personalWave && station == YandexApi.WAVE) scheduleMix(batch.tracks, token)
@@ -555,6 +561,9 @@ class PlaybackEngine(
         radioStation = station
         radioTitle = title
         waveBatchId = batchId
+        waveBatches.clear()
+        waveWaiting = false
+        waveAtEnd = false
     }
 
     private fun stopRadio() {
@@ -565,6 +574,9 @@ class PlaybackEngine(
         waveSource = null
         radioStation = null
         radioTitle = null
+        waveBatches.clear()
+        waveWaiting = false
+        waveAtEnd = false
     }
 
     private fun setRadioQueue(tracks: List<Track>) {
@@ -576,38 +588,49 @@ class PlaybackEngine(
     }
 
     private fun maybeRefillWave() {
-        if (!waveMode || waveLoading || order.size - pos > 3) return
-        waveLoading = true
+        if (!waveMode || order.size - pos > 3) return
         val token = radioSession.current()
+        if (waveLoadingToken == token) return
+        waveLoadingToken = token
+        val provider = radioProvider
+        val station = radioStation
+        val initialCursor = when (provider) {
+            WaveSource.YANDEX -> queue.lastOrNull { it.source == Source.YANDEX }?.yandexId
+            WaveSource.YOUTUBE -> queue.lastOrNull { it.source == Source.YOUTUBE }?.sourceId
+            else -> null
+        }
         scope.launch {
             try {
-                val fresh = when (radioProvider) {
-                    WaveSource.YANDEX -> {
-                        val station = radioStation ?: return@launch
-                        val lastYandex = queue.lastOrNull { it.source == Source.YANDEX }
-                        val batch = yandex.stationTracks(station, lastYandex?.yandexId)
-                        waveBatchId = batch.batchId ?: waveBatchId
-                        batch.tracks
-                    }
-                    WaveSource.YOUTUBE -> {
-                        val last = queue.lastOrNull { it.source == Source.YOUTUBE } ?: return@launch
-                        youtube.related(last.sourceId).take(10)
-                    }
-                    WaveSource.VK -> vk.recommendations()
-                    null -> return@launch
-                }
+                val batch = fetchRadioCandidates(initialCursor,
+                    queued = { order.drop(pos.coerceAtLeast(0)).mapNotNull { queue.getOrNull(it)?.key } },
+                    recent = { recentKeys }, isCurrent = { waveMode && radioSession.isCurrent(token) },
+                    fetch = { cursor -> when (provider) {
+                        WaveSource.YANDEX -> station?.let { yandex.stationTracks(it, cursor) }
+                            ?.let { RadioBatch(it.tracks, it.batchId) } ?: RadioBatch(emptyList())
+                        WaveSource.YOUTUBE -> RadioBatch(cursor?.let { youtube.related(it).take(10) }.orEmpty())
+                        WaveSource.VK -> RadioBatch(vk.recommendations())
+                        null -> RadioBatch(emptyList())
+                    } })
                 if (!waveMode || !radioSession.isCurrent(token)) return@launch
-                val add = uniqueRadioTracks(fresh, queue.map { it.key }, recentKeys)
-                if (add.isEmpty()) { _messages.tryEmit("Радио: сервис не дал новых треков"); return@launch }
+                val add = batch.tracks
+                if (add.isEmpty()) { waveWaiting = false; _messages.tryEmit("Радио: не удалось получить новые треки. Нажмите воспроизведение, чтобы повторить."); return@launch }
+                if (provider == WaveSource.YANDEX) {
+                    waveBatchId = batch.batchId ?: waveBatchId
+                    add.forEach { waveBatches[it.key] = batch.batchId ?: waveBatchId }
+                }
                 val base = queue.size
                 queue = queue + add
                 order = order + add.indices.map { base + it }
                 publish()
+                if (waveWaiting && waveAtEnd && pos + 1 < order.size) {
+                    waveWaiting = false
+                    load(pos + 1)
+                }
                 if (waveSource == WaveSource.YANDEX && radioStation == YandexApi.WAVE) scheduleMix(add, token)
             } catch (e: Exception) {
-                if (radioSession.isCurrent(token)) _messages.tryEmit("Радио: ${e.message}")
+                if (radioSession.isCurrent(token)) { waveWaiting = false; _messages.tryEmit("Радио: ${e.message}. Нажмите воспроизведение, чтобы повторить.") }
             } finally {
-                waveLoading = false
+                if (waveLoadingToken == token) waveLoadingToken = null
             }
         }
     }
@@ -681,6 +704,7 @@ class PlaybackEngine(
 
     /** Загрузить и проиграть трек на позиции [index] порядка воспроизведения. */
     private fun load(index: Int, skipPrimary: Boolean = false) {
+        waveAtEnd = false
         cancelCrossfade()
         fadeFailedKey = null
         playbackError = null
@@ -747,11 +771,9 @@ class PlaybackEngine(
             pos + 1 < order.size -> load(pos + 1)
             repeat == RepeatMode.ALL || (userSkip && !waveMode && order.isNotEmpty()) -> load(0)
             waveMode -> {
-                // Волна ещё догружается — попробуем чуть позже
-                scope.launch {
-                    delay(1500)
-                    if (pos + 1 < order.size) load(pos + 1)
-                }
+                waveAtEnd = true
+                waveWaiting = true
+                maybeRefillWave()
             }
             else -> {
                 // Обычная очередь доиграла до конца — по желанию продолжаем похожими на последний трек
@@ -789,6 +811,7 @@ class PlaybackEngine(
         curStartedAt = System.currentTimeMillis()
         curFromWave = waveMode
         curStation = radioStation
+        curBatchId = waveBatches[t.key] ?: waveBatchId
         recentKeys.addLast(t.key)
         if (recentKeys.size > 200) recentKeys.removeFirst()
         // Заранее ищем ссылку на поток следующего трека — переключение будет без паузы
@@ -797,7 +820,7 @@ class PlaybackEngine(
             ?.let { next -> scope.launch(Dispatchers.IO) { runCatching { resolver.resolve(next) } } }
         val station = curStation
         if (curFromWave && station != null && t.source == Source.YANDEX) {
-            val batch = waveBatchId
+            val batch = curBatchId
             scope.launch { yandex.waveFeedback("trackStarted", batch, t.sourceId, station = station) }
         }
     }
@@ -828,7 +851,7 @@ class PlaybackEngine(
         val station = curStation
         if (curFromWave && station != null && t.source == Source.YANDEX) {
             val type = if (isSkip(t, played)) "skip" else "trackFinished"
-            val batch = waveBatchId
+            val batch = curBatchId
             scope.launch { yandex.waveFeedback(type, batch, t.sourceId, played / 1000.0, station) }
         }
     }

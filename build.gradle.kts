@@ -128,6 +128,23 @@ tasks.register<JavaExec>("crossfadeCheck") {
     jvmArgs("-Dfile.encoding=UTF-8")
 }
 
+tasks.register<JavaExec>("waveRefillCheck") {
+    group = "verification"
+    dependsOn(prepareVlc, "testClasses")
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("com.musichub.WaveRefillCheckKt")
+    jvmArgs("-Dfile.encoding=UTF-8")
+}
+
+tasks.register<JavaExec>("waveBatchCheck") {
+    group = "verification"
+    dependsOn(prepareVlc, "testClasses")
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("com.musichub.WaveRefillCheckKt")
+    systemProperty("unison.wave.fast", "true")
+    jvmArgs("-Dfile.encoding=UTF-8")
+}
+
 tasks.register<JavaExec>("crossfadeBassCheck") {
     group = "verification"
     dependsOn(prepareVlc, "testClasses")
