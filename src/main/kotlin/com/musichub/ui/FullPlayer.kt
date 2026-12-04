@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.musichub.playback.RepeatMode
 import com.musichub.search.artistChoices
+import com.musichub.search.SearchRequest
 
 @Composable
 fun FullPlayer(onBack: () -> Unit) {
@@ -102,6 +103,7 @@ fun FullPlayer(onBack: () -> Unit) {
                         fontWeight = FontWeight.Bold,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.clickable { graph.pendingSearch.value = SearchRequest.forTrack(track) },
                     )
                     Text(
                         track.artists,
@@ -111,7 +113,7 @@ fun FullPlayer(onBack: () -> Unit) {
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(top = 8.dp).clickable {
                             val names = track.artistChoices()
-                            if (names.size > 1) artistDialog = true else names.firstOrNull()?.let { graph.pendingSearch.value = it }
+                            if (names.size > 1) artistDialog = true else names.firstOrNull()?.let { graph.pendingSearch.value = SearchRequest.forArtist(it) }
                         },
                     )
                     state.error?.let { error ->
@@ -192,5 +194,5 @@ fun FullPlayer(onBack: () -> Unit) {
             }
         }
     }
-    if (artistDialog) ArtistSearchDialog(track, onPick = { artistDialog = false; graph.pendingSearch.value = it }, onDismiss = { artistDialog = false })
+    if (artistDialog) ArtistSearchDialog(track, onPick = { artistDialog = false; graph.pendingSearch.value = SearchRequest.forArtist(it) }, onDismiss = { artistDialog = false })
 }

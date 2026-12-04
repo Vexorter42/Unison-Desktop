@@ -120,13 +120,12 @@ fun UnisonApp() {
 
     val graph = LocalGraph.current
 
-    // Клик по исполнителю — вкладка поиска с готовым запросом; по названию — похожие треки
+    // Поиск сохраняет категорию, выбранную при нажатии на трек или исполнителя.
     LaunchedEffect(Unit) {
         graph.pendingSearch.collect { q ->
             if (q != null) {
                 graph.pendingSearch.value = null
-                search.query = q
-                search.autoRun++
+                search.open(q)
                 tab = Tab.SEARCH
                 playerOpen = false
                 opened = null

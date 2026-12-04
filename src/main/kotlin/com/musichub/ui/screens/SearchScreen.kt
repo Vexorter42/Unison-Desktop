@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.sp
 import com.musichub.data.model.Track
 import com.musichub.search.CollectionSearchResult
 import com.musichub.search.SearchCategory
+import com.musichub.search.SearchRequest
 import com.musichub.search.SearchResult
 import com.musichub.ui.Hint
 import com.musichub.ui.LocalEngine
@@ -73,6 +74,12 @@ class SearchState {
     var searched by mutableStateOf(false)
     /** Счётчик «запустить поиск снаружи» (клик по исполнителю): экран следит и запускает. */
     var autoRun by mutableStateOf(0)
+
+    fun open(request: SearchRequest) {
+        category = request.category
+        query = request.query
+        autoRun++
+    }
 }
 
 @Composable

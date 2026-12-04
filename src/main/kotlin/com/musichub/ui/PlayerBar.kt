@@ -67,6 +67,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.musichub.playback.RepeatMode
 import com.musichub.search.artistChoices
+import com.musichub.search.SearchRequest
 import com.musichub.util.formatTime
 
 enum class SidePanel { NONE, LYRICS, QUEUE }
@@ -111,9 +112,8 @@ fun PlayerBar(panel: SidePanel, onPanel: (SidePanel) -> Unit, onOpenPlayer: () -
                     fontSize = 14.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    // Клик по названию — похожие треки
                     modifier = if (track != null) {
-                        Modifier.pointerHoverIcon(PointerIcon.Hand).clickable { graph.pendingSimilar.value = track }
+                        Modifier.pointerHoverIcon(PointerIcon.Hand).clickable { graph.pendingSearch.value = SearchRequest.forTrack(track) }
                     } else Modifier,
                 )
                 Text(
@@ -126,7 +126,7 @@ fun PlayerBar(panel: SidePanel, onPanel: (SidePanel) -> Unit, onOpenPlayer: () -
                     modifier = if (track != null) {
                         Modifier.pointerHoverIcon(PointerIcon.Hand).clickable {
                             val names = track.artistChoices()
-                            if (names.size > 1) artistDialog = true else names.firstOrNull()?.let { graph.pendingSearch.value = it }
+                            if (names.size > 1) artistDialog = true else names.firstOrNull()?.let { graph.pendingSearch.value = SearchRequest.forArtist(it) }
                         }
                     } else Modifier,
                 )
@@ -225,7 +225,7 @@ fun PlayerBar(panel: SidePanel, onPanel: (SidePanel) -> Unit, onOpenPlayer: () -
             )
         }
     }
-    if (artistDialog && track != null) ArtistSearchDialog(track, onPick = { artistDialog = false; graph.pendingSearch.value = it }, onDismiss = { artistDialog = false })
+    if (artistDialog && track != null) ArtistSearchDialog(track, onPick = { artistDialog = false; graph.pendingSearch.value = SearchRequest.forArtist(it) }, onDismiss = { artistDialog = false })
 }
 
 @Composable

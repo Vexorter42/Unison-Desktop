@@ -14,6 +14,7 @@ import com.musichub.playback.StreamProxy
 import com.musichub.playback.StreamResolver
 import com.musichub.playback.Vlc
 import com.musichub.search.SearchRepository
+import com.musichub.search.SearchRequest
 import com.musichub.search.SearchHistory
 import com.musichub.soundcloud.SoundCloudApi
 import com.musichub.transfer.Sources
@@ -72,7 +73,7 @@ class AppGraph {
     var requestExit: () -> Unit = {}
 
     /** Запрос, который надо открыть в поиске (клик по исполнителю). */
-    val pendingSearch = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+    val pendingSearch = kotlinx.coroutines.flow.MutableStateFlow<SearchRequest?>(null)
 
     /** Трек, для которого надо показать экран похожих (клик по названию). */
     val pendingSimilar = kotlinx.coroutines.flow.MutableStateFlow<com.musichub.data.model.Track?>(null)

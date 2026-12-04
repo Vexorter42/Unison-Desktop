@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.sp
 import com.musichub.data.model.Source
 import com.musichub.data.model.Track
 import com.musichub.search.artistChoices
+import com.musichub.search.SearchRequest
 import com.musichub.desktop.AppGraph
 import com.musichub.playback.PlaybackEngine
 import com.musichub.ui.theme.LocalPalette
@@ -383,7 +384,7 @@ fun TrackRow(
                 DropdownMenuItem(text = { Text("Искать исполнителя") }, leadingIcon = { Icon(Icons.Rounded.Search, null) }, onClick = {
                     menu = false
                     val names = track.artistChoices()
-                    if (names.size > 1) artistDialog = true else names.firstOrNull()?.let { graph.pendingSearch.value = it }
+                    if (names.size > 1) artistDialog = true else names.firstOrNull()?.let { graph.pendingSearch.value = SearchRequest.forArtist(it) }
                 })
                 DropdownMenuItem(text = { Text("Радио по треку") }, leadingIcon = { Icon(Icons.Rounded.Radio, null) }, onClick = { menu = false; engine.startRadio(track) })
                 DropdownMenuItem(text = { Text("Поделиться") }, leadingIcon = { Icon(Icons.Rounded.Share, null) }, onClick = {
@@ -393,5 +394,5 @@ fun TrackRow(
             }
         }
     }
-    if (artistDialog) ArtistSearchDialog(track, onPick = { artistDialog = false; graph.pendingSearch.value = it }, onDismiss = { artistDialog = false })
+    if (artistDialog) ArtistSearchDialog(track, onPick = { artistDialog = false; graph.pendingSearch.value = SearchRequest.forArtist(it) }, onDismiss = { artistDialog = false })
 }
