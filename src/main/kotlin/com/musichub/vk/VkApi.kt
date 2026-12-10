@@ -202,20 +202,12 @@ class VkApi(private val http: Call.Factory, private val settings: SettingsReposi
     }
 
     fun streamUrlBlocking(sourceId: String): String {
-        val o = call("audio.getById", mapOf("audios" to sourceId)).arr().firstOrNull().obj()
-            ?: throw VkException(-1, "ВК: трек не найден")
-        val url = o.str("url")?.takeIf { it.isNotEmpty() } ?: throw VkException(-1, "ВК: трек недоступен")
-        return m3u8ToMp3(url)
+        return vkStreamUrl(call("audio.getById", mapOf("audios" to sourceId)))
     }
+}
 
-    /**
-     * VK отдаёт HLS (index.m3u8), но рядом лежит тот же трек в mp3:
-     * .../c123/u456/<hash>/audios/<id>/index.m3u8?extra=... -> .../c123/u456/audios/<id>.mp3?extra=...
-     */
-    private fun m3u8ToMp3(url: String): String {
-        if (!url.contains("index.m3u8")) return url
-        val m = Regex("""/[0-9a-f]+(/audios)?/([0-9a-f]+)/index\.m3u8""").find(url)
-            ?: throw VkException(-1, "ВК: неподдерживаемый формат потока")
-        return url.replaceRange(m.range, "${m.groupValues[1]}/${m.groupValues[2]}.mp3")
-    }
+/** VLC supports both progressive audio and HLS; use the URL returned by VK as-is. */
+internal fun vkStreamUrl(response: JsonElement): String {
+    val track = response.arr().firstOrNull().obj() ?: throw VkException(-1, "ВК: трек не найден")
+    return track.str("url")?.takeIf { it.isNotBlank() } ?: throw VkException(-1, "ВК: трек недоступен")
 }
