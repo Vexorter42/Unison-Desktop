@@ -457,6 +457,10 @@ class PlaybackEngine(
      * для остального трек сначала ищется в Яндексе, иначе — похожие с YouTube.
      */
     fun startRadio(track: Track) = post {
+        stopRadio()
+        shuffle = false
+        repeat = RepeatMode.OFF
+        playNow(listOf(track))
         val token = radioSession.next()
         val title = "Радио: ${track.title}"
         scope.launch {
@@ -491,11 +495,13 @@ class PlaybackEngine(
                     _messages.tryEmit("Станция вернула пустой список")
                     return@launch
                 }
-                finishCurrent()
+                val keepSeed = seed != null && !personalWave
+                if (keepSeed && !canAttachRadioSeed(seed.key, current?.key, queue.size, radioSession.isCurrent(token))) return@launch
+                if (!keepSeed) finishCurrent()
                 beginRadio(WaveSource.YANDEX, station, title, batch.batchId, personalWave, token)
                 batch.tracks.forEach { waveBatches[it.key] = batch.batchId }
                 scope.launch { yandex.waveFeedback("radioStarted", batch.batchId, station = station) }
-                setRadioQueue(listOfNotNull(seed) + batch.tracks.filter { it.key != seed?.key })
+                setRadioQueue(listOfNotNull(seed) + batch.tracks.filter { it.key != seed?.key }, keepSeed)
                 if (personalWave && station == YandexApi.WAVE) scheduleMix(batch.tracks, token)
             } catch (e: Exception) {
                 _messages.tryEmit("Не удалось запустить радио: ${e.message}")
@@ -513,9 +519,11 @@ class PlaybackEngine(
                 _messages.tryEmit("Не нашёл похожих треков для радио")
                 return
             }
-            finishCurrent()
+            val keepSeed = !personalWave
+            if (keepSeed && !canAttachRadioSeed(seed.key, current?.key, queue.size, radioSession.isCurrent(token))) return
+            if (!keepSeed) finishCurrent()
             beginRadio(WaveSource.YOUTUBE, station = null, title = title, batchId = null, personalWave = personalWave, token = token)
-            setRadioQueue(listOf(seed) + related.filter { it.key != seed.key }.distinctBy { it.key })
+            setRadioQueue(listOf(seed) + related.filter { it.key != seed.key }.distinctBy { it.key }, keepSeed)
         } catch (e: Exception) {
             _messages.tryEmit("Не удалось запустить радио: ${e.message}")
         }
@@ -579,12 +587,15 @@ class PlaybackEngine(
         waveAtEnd = false
     }
 
-    private fun setRadioQueue(tracks: List<Track>) {
+    private fun setRadioQueue(tracks: List<Track>, keepSeed: Boolean = false) {
+        val seedEnded = keepSeed && player.status().state() == uk.co.caprica.vlcj.player.base.State.ENDED
         shuffle = false
         repeat = RepeatMode.OFF
         queue = tracks
         order = tracks.indices.toList()
-        load(0)
+        if (!keepSeed) load(0)
+        else if (seedEnded && tracks.size > 1) load(1)
+        else { publish(); savePlayback() }
     }
 
     private fun maybeRefillWave() {
