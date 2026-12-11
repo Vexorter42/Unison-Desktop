@@ -36,6 +36,7 @@ data class AppSettings(
     val vkToken: String? = null,
     val vkUserId: Long? = null,
     val vkName: String? = null,
+    val vkModern: Boolean = false,
     val searchYoutube: Boolean = true,
     val searchVk: Boolean = true,
     val searchSoundcloud: Boolean = true,

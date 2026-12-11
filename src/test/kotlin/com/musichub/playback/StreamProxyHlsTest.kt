@@ -12,6 +12,7 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.CopyOnWriteArrayList
 import uk.co.caprica.vlcj.player.base.MediaPlayer
 import uk.co.caprica.vlcj.player.base.MediaPlayerEventAdapter
 
@@ -59,8 +60,10 @@ class StreamProxyHlsTest {
         val factory = Vlc.createFactory()
         assumeTrue("VLC is not available on this host", factory != null)
         val upstream = HttpServer.create(InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0), 0)
+        val events = CopyOnWriteArrayList<String>()
         upstream.createContext("/") { ex ->
             val name = ex.requestURI.path.removePrefix("/")
+            events += "request:$name"
             val file = File(fixture, name)
             if (!file.isFile || '/' in name || '\\' in name) ex.sendResponseHeaders(404, -1)
             else {
@@ -79,9 +82,13 @@ class StreamProxyHlsTest {
             player.audio().setVolume(0)
             player.events().addMediaPlayerEventListener(object : MediaPlayerEventAdapter() {
                 override fun timeChanged(mediaPlayer: MediaPlayer, newTime: Long) { if (newTime > 200) advanced.countDown() }
+                override fun playing(mediaPlayer: MediaPlayer) { events += "playing" }
+                override fun error(mediaPlayer: MediaPlayer) { events += "error" }
+                override fun finished(mediaPlayer: MediaPlayer) { events += "finished" }
             })
             assertTrue(player.media().play(proxy.register("http://127.0.0.1:${upstream.address.port}/index.m3u8"), ":no-video", ":aout=dummy"))
-            assertTrue("VLC did not advance through the proxied HLS playlist", advanced.await(15, TimeUnit.SECONDS))
+            val progressed = advanced.await(15, TimeUnit.SECONDS)
+            assertTrue("VLC did not advance through proxied HLS: ${events.joinToString()}", progressed)
         } finally {
             player.release()
             factory.release()

@@ -28,6 +28,7 @@ import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import com.musichub.vk.isTrustedVkChallenge
 
 /**
  * Вход в сервис через отдельное окно Chrome / Edge с чистым профилем — замена WebView из Android-версии.
@@ -45,6 +46,8 @@ class BrowserLogin(http: OkHttpClient) {
     /** Открытое окно входа: адреса страниц, cookie. */
     inner class Session internal constructor(private val port: Int) {
         private var socket: WebSocket? = null
+        private var pageSocket: WebSocket? = null
+        private var pageSocketUrl: String? = null
         private val pending = ConcurrentHashMap<Int, CompletableDeferred<JsonObject>>()
         private val ids = AtomicInteger()
 
@@ -59,6 +62,31 @@ class BrowserLogin(http: OkHttpClient) {
             (call("Storage.getCookies")["cookies"] as? JsonArray).orEmpty().map { it.jsonObject }.map {
                 it["domain"]!!.jsonPrimitive.content to "${it["name"]!!.jsonPrimitive.content}=${it["value"]!!.jsonPrimitive.content}"
             }
+
+        /** Read only the result of the user's VK verification, never page credentials or cookies. */
+        suspend fun vkChallengeSuccess(): String? {
+            val page = get("/json/list").jsonArray.map { it.jsonObject }.firstOrNull {
+                it["type"]?.jsonPrimitive?.content == "page" &&
+                    it["url"]?.jsonPrimitive?.content?.let(::isTrustedVkChallenge) == true
+            } ?: return null
+            val wsUrl = page["webSocketDebuggerUrl"]?.jsonPrimitive?.content ?: return null
+            val parsed = java.net.URI(wsUrl)
+            if (parsed.scheme != "ws" || parsed.host != "127.0.0.1" || parsed.port != port) return null
+            if (pageSocketUrl != wsUrl) {
+                pageSocket?.close(1000, null)
+                pageSocket = openSocket(wsUrl)
+                pageSocketUrl = wsUrl
+            }
+            val id = ids.incrementAndGet()
+            val answer = CompletableDeferred<JsonObject>().also { pending[id] = it }
+            pageSocket!!.send(buildJsonObject {
+                put("id", id)
+                put("method", "Runtime.evaluate")
+                put("params", buildJsonObject { put("expression", VK_CHALLENGE_SCRIPT); put("returnByValue", true) })
+            }.toString())
+            val result = withTimeout(10_000) { answer.await() }
+            return result["result"]?.jsonObject?.get("value")?.jsonPrimitive?.content?.takeIf { it.isNotBlank() && it.length <= 4096 }
+        }
 
         private fun get(path: String) = http.newCall(Request.Builder().url("http://127.0.0.1:$port$path").build()).execute().use {
             json.parseToJsonElement(it.body!!.string())
@@ -75,6 +103,10 @@ class BrowserLogin(http: OkHttpClient) {
 
         private fun connect(): WebSocket {
             val url = get("/json/version").jsonObject["webSocketDebuggerUrl"]!!.jsonPrimitive.content
+            return openSocket(url)
+        }
+
+        private fun openSocket(url: String): WebSocket {
             return http.newWebSocket(Request.Builder().url(url).build(), object : WebSocketListener() {
                 override fun onMessage(webSocket: WebSocket, text: String) {
                     val msg = json.parseToJsonElement(text).jsonObject
@@ -89,6 +121,7 @@ class BrowserLogin(http: OkHttpClient) {
         }
 
         internal fun close() {
+            pageSocket?.close(1000, null)
             runCatching { socket?.send("""{"id":0,"method":"Browser.close"}""") }
             socket?.close(1000, null)
         }
@@ -245,6 +278,27 @@ class BrowserLogin(http: OkHttpClient) {
     }
 
     companion object {
+        private val VK_CHALLENGE_SCRIPT = """
+            (() => {
+              if (!window.__unisonVkHook) {
+                window.__unisonVkHook = true;
+                const original = window.fetch;
+                window.fetch = async function(...args) {
+                  const response = await original.apply(this, args);
+                  try {
+                    const target = new URL(args[0] instanceof Request ? args[0].url : String(args[0]), location.href);
+                    if (target.protocol === 'https:' && target.hostname === 'api.vk.com' && target.pathname === '/method/captchaNotRobot.check') {
+                      response.clone().json().then(data => {
+                        if (data?.response?.status === 'OK' && typeof data.response.success_token === 'string') window.__unisonVkSuccess = data.response.success_token;
+                      }).catch(() => {});
+                    }
+                  } catch (_) {}
+                  return response;
+                };
+              }
+              return window.__unisonVkSuccess || '';
+            })()
+        """.trimIndent()
         private val isWindows = System.getProperty("os.name").orEmpty().startsWith("Windows")
         /** Вход в Google с возвратом на YouTube Music — после него у .youtube.com появляется SAPISID. */
         const val YOUTUBE_LOGIN_URL = "https://accounts.google.com/ServiceLogin?service=youtube&passive=true&hl=ru" +

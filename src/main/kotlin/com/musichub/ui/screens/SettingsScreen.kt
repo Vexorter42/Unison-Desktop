@@ -69,6 +69,7 @@ import com.musichub.ui.onEnter
 import com.musichub.ui.theme.LocalPalette
 import com.musichub.ui.theme.Palettes
 import com.musichub.vk.VkApi
+import com.musichub.vk.VkTestConfig
 import com.musichub.yandex.YandexApi
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -90,6 +91,7 @@ fun SettingsScreen() {
     val s by graph.settings.flow.collectAsState()
     var privateAccountTaps by remember { mutableIntStateOf(0) }
     var showPrivateAccount by remember { mutableStateOf(false) }
+    var showVkTest by remember { mutableStateOf(false) }
     fun set(block: (AppSettings) -> AppSettings) = graph.scope.launch { graph.settings.update(block) }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 32.dp, vertical = 24.dp)) {
@@ -130,10 +132,13 @@ fun SettingsScreen() {
                 onSubmit = { input ->
                     val token = BrowserLogin.tokenFromUrl(input) ?: input
                     val (id, name) = graph.vk.profile(token)
-                    graph.settings.update { it.copy(vkToken = token, vkUserId = id, vkName = name) }
+                    graph.settings.update { it.copy(vkToken = token, vkUserId = id, vkName = name, vkModern = false) }
                 },
-                onLogout = { set { it.copy(vkToken = null, vkUserId = null, vkName = null) } },
+                onLogout = { set { it.copy(vkToken = null, vkUserId = null, vkName = null, vkModern = false) } },
             )
+            if (VkTestConfig.enabled && !s.vkLoggedIn) {
+                GlassButton("Вход ВК — тест без Kate", onClick = { showVkTest = true })
+            }
             Spacer(Modifier.height(14.dp))
             AccountCard(
                 title = "YouTube Music",
@@ -332,6 +337,7 @@ fun SettingsScreen() {
         }
     }
     if (showPrivateAccount) PrivateAccountDialog(onDismiss = { showPrivateAccount = false })
+    if (showVkTest) VkModernLoginDialog(onDismiss = { showVkTest = false })
 }
 
 /** Раскрывающаяся категория настроек: заголовок со стрелкой, содержимое — по нажатию. */

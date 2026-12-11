@@ -90,7 +90,7 @@ fun main() {
         graph.requestExit = exit
         Window(
             onCloseRequest = exit,
-            title = "Unison",
+            title = if (com.musichub.vk.VkTestConfig.enabled) "Unison — тест ВК" else "Unison",
             icon = icon,
             state = windowState,
         ) {

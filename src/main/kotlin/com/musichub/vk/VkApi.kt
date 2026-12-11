@@ -16,7 +16,9 @@ import kotlinx.serialization.json.JsonObject
 import okhttp3.Call
 import okhttp3.FormBody
 import okhttp3.Request
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import java.io.IOException
+import java.util.UUID
 
 class VkException(val code: Int, message: String) : IOException(message)
 
@@ -67,14 +69,33 @@ class VkApi(private val http: Call.Factory, private val settings: SettingsReposi
         lastCallAt = System.currentTimeMillis()
     }
 
-    private fun call(method: String, params: Map<String, String> = emptyMap(), token: String? = settings.current.vkToken): JsonElement {
+    private fun call(method: String, params: Map<String, String> = emptyMap(), token: String? = settings.current.vkToken, modern: Boolean = settings.current.vkModern): JsonElement {
+        return try { callInternal(method, params, token, modern) }
+        catch (e: VkException) { throw e }
+        catch (e: IOException) { throw VkException(-1, "ВК: ошибка соединения") }
+    }
+
+    private fun callInternal(method: String, params: Map<String, String>, token: String?, modern: Boolean): JsonElement {
         token ?: throw VkException(5, "Войдите во ВКонтакте в настройках")
+        val requestToken = if (modern && token.startsWith("dpapi-v1:")) {
+            runCatching { VkTestConfig.decrypt(token) }.getOrElse { throw VkException(5, "Не удалось прочитать сессию ВК — войдите заново") }
+        } else token
         val body = FormBody.Builder().apply {
             params.forEach { (k, v) -> add(k, v) }
-            add("access_token", token)
+            add("access_token", requestToken)
             add("v", VERSION)
         }.build()
-        val request = Request.Builder().url(API + method).header("User-Agent", USER_AGENT).post(body).build()
+        val request = if (modern) {
+            if (!VkTestConfig.enabled) throw VkException(5, "Тестовый вход ВК недоступен в этой сборке")
+            val url = (API + method).toHttpUrl().newBuilder()
+                .addQueryParameter("v", VkModernAuth.VERSION)
+                .addQueryParameter("access_token", requestToken)
+                .addQueryParameter("device_id", UUID.randomUUID().toString().replace("-", ""))
+            params.forEach { (key, value) -> url.addQueryParameter(key, value) }
+            val unsigned = url.build()
+            val signature = vkRequestSignature(unsigned.encodedPath, unsigned.encodedQuery.orEmpty(), VkTestConfig.secret)
+            Request.Builder().url(url.addQueryParameter("sig", signature).build()).header("User-Agent", VkModernAuth.USER_AGENT).get().build()
+        } else Request.Builder().url(API + method).header("User-Agent", USER_AGENT).post(body).build()
         throttle()
         repeat(4) { attempt ->
             http.newCall(request).execute().use { resp ->
@@ -88,7 +109,7 @@ class VkApi(private val http: Call.Factory, private val settings: SettingsReposi
                     throttle()
                     return@use
                 }
-                throw VkException(code, friendlyError(code, e.str("error_msg")))
+                throw VkException(code, friendlyError(code, if (modern) null else e.str("error_msg")))
             }
         }
         throw VkException(6, "ВК: слишком много запросов, попробуйте чуть позже")
@@ -100,7 +121,7 @@ class VkApi(private val http: Call.Factory, private val settings: SettingsReposi
         9 -> "ВК временно ограничил запросы к музыке (flood control). Обычно это проходит через 10–60 минут — не входите повторно, просто подождите"
         25 -> "ВК требует подтвердить вход — войдите заново через страницу VK"
         29 -> "ВК: исчерпан лимит запросов на сегодня — попробуйте завтра"
-        else -> "ВК: $raw"
+        else -> raw?.let { "ВК: $it" } ?: "ВК: ошибка $code"
     }
 
     private suspend fun <T> io(block: () -> T): T = withContext(Dispatchers.IO) { block() }
@@ -139,8 +160,8 @@ class VkApi(private val http: Call.Factory, private val settings: SettingsReposi
         return result
     }
 
-    suspend fun profile(token: String): Pair<Long, String> = io {
-        val u = call("users.get", token = token).arr().firstOrNull().obj() ?: throw VkException(-1, "ВК: нет профиля")
+    suspend fun profile(token: String, modern: Boolean = false): Pair<Long, String> = io {
+        val u = call("users.get", token = token, modern = modern).arr().firstOrNull().obj() ?: throw VkException(-1, "ВК: нет профиля")
         // Аудио здесь не дёргаем: при «flood control» вход не должен срываться — ограничение VK временное
         val id = u.long("id") ?: throw VkException(-1, "ВК: нет id")
         id to listOfNotNull(u.str("first_name"), u.str("last_name")).joinToString(" ")

@@ -102,9 +102,11 @@ class StreamProxy(private val http: OkHttpClient) : AutoCloseable {
 
     private fun isLocalHost(host: String): Boolean {
         if (host.equals("localhost", true) || host.endsWith(".localhost", true) || host.endsWith(".local", true)) return true
-        if (!host.matches(Regex("[0-9a-fA-F:.]+"))) return false
+        if (':' !in host && !host.matches(Regex("[0-9.]+"))) return false
         return runCatching { InetAddress.getByName(host) }.getOrNull()?.let {
-            it.isAnyLocalAddress || it.isLoopbackAddress || it.isLinkLocalAddress || it.isSiteLocalAddress || it.isMulticastAddress
+            val bytes = it.address
+            val uniqueLocalV6 = bytes.size == 16 && (bytes[0].toInt() and 0xfe) == 0xfc
+            it.isAnyLocalAddress || it.isLoopbackAddress || it.isLinkLocalAddress || it.isSiteLocalAddress || it.isMulticastAddress || uniqueLocalV6
         } ?: false
     }
 
