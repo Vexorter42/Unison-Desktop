@@ -14,16 +14,26 @@ internal interface VkKeychain {
 }
 
 internal class MacVkSessionVault(private val keychain: VkKeychain = MacKeychain) {
+    private var cachedReference: String? = null
+    private var cachedToken: String? = null
+
+    @Synchronized
     fun encrypt(token: String): String {
         val account = UUID.randomUUID().toString()
         keychain.put(account, token)
-        return "keychain-v1:$account"
+        return "keychain-v1:$account".also { cachedReference = it; cachedToken = token }
     }
 
+    @Synchronized
     fun decrypt(value: String): String {
-        return keychain.get(account(value))
+        if (cachedReference == value) return requireNotNull(cachedToken)
+        return keychain.get(account(value)).also { cachedReference = value; cachedToken = it }
     }
-    fun delete(value: String) = keychain.delete(account(value))
+    @Synchronized
+    fun delete(value: String) {
+        keychain.delete(account(value))
+        if (cachedReference == value) { cachedReference = null; cachedToken = null }
+    }
     private fun account(value: String): String {
         require(value.startsWith("keychain-v1:"))
         val account = value.removePrefix("keychain-v1:")

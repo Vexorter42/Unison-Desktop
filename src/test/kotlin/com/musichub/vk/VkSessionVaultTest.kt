@@ -6,6 +6,23 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertNotEquals
 
 class VkSessionVaultTest {
+    @Test fun `the same saved session is read only once per vault lifetime`() {
+        val entries = mutableMapOf<String, String>()
+        var reads = 0
+        val keychain = object : VkKeychain {
+            override fun put(account: String, value: String) { entries[account] = value }
+            override fun get(account: String): String { reads++; return entries.getValue(account) }
+            override fun delete(account: String) { entries.remove(account) }
+        }
+        val reference = MacVkSessionVault(keychain).encrypt("synthetic-token")
+        val restartedVault = MacVkSessionVault(keychain)
+        assertEquals("synthetic-token", restartedVault.decrypt(reference))
+        assertEquals("synthetic-token", restartedVault.decrypt(reference))
+        assertEquals(1, reads)
+        restartedVault.delete(reference)
+        assertFailsWith<NoSuchElementException> { restartedVault.decrypt(reference) }
+    }
+
     @Test fun `keychain stores a reference rather than the token`() {
         val entries = mutableMapOf<String, String>()
         val vault = MacVkSessionVault(object : VkKeychain {
