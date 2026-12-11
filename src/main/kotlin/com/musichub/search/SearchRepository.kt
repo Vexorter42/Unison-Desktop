@@ -19,10 +19,10 @@ class SearchRepository(
     private val soundcloud: SoundCloudApi,
     private val settings: SettingsRepository,
 ) {
-    suspend fun search(query: String, category: SearchCategory = SearchCategory.TRACKS): SearchResult = coroutineScope {
+    suspend fun search(query: String, category: SearchCategory = SearchCategory.TRACKS, onPartial: (SearchResult) -> Unit = {}): SearchResult = coroutineScope {
         val s = settings.current
         when (category) {
-            SearchCategory.TRACKS -> searchTracks(query, s)
+            SearchCategory.TRACKS -> searchTracks(query, s, onPartial)
             SearchCategory.ARTISTS -> {
                 val ya = async { runCatching { yandex.searchArtists(query) } }
                 val yt = async { if (s.searchYoutube) runCatching { youtube.searchArtists(query) } else Result.success(emptyList()) }
@@ -53,18 +53,22 @@ class SearchRepository(
         }
     }
 
-    private suspend fun searchTracks(query: String, s: com.musichub.data.AppSettings): SearchResult = coroutineScope {
-        val ya = async { runCatching { yandex.search(query) } }
-        val vkRes = async { if (s.searchVk && s.vkLoggedIn) runCatching { vk.search(query) } else Result.success(emptyList()) }
-        val yt = async { if (s.searchYoutube) runCatching { youtube.search(query) } else Result.success(emptyList()) }
-        val sc = async { if (s.searchSoundcloud) runCatching { soundcloud.search(query) } else Result.success(emptyList()) }
-        val results = listOf("Яндекс" to ya.await(), "ВК" to vkRes.await(), "YouTube" to yt.await(), "SoundCloud" to sc.await())
+    private suspend fun searchTracks(query: String, s: com.musichub.data.AppSettings, onPartial: (SearchResult) -> Unit): SearchResult {
+        fun combine(results: List<Pair<String, Result<List<Track>>>>): SearchResult {
         var merged = emptyList<Track>()
         for ((_, r) in results) merged = merge(merged, r.getOrDefault(emptyList()))
-        SearchResult(
+        return SearchResult(
             tracks = SearchRelevance.rankTracks(query, merged),
             errors = results.mapNotNull { (name, r) -> r.exceptionOrNull()?.let { "$name: ${it.message}" } },
         )
+        }
+        val sources: List<Pair<String, suspend () -> List<Track>>> = listOf(
+            "Яндекс" to { yandex.search(query) },
+            "ВК" to { if (s.searchVk && s.vkLoggedIn) vk.search(query) else emptyList() },
+            "YouTube" to { if (s.searchYoutube) youtube.search(query) else emptyList() },
+            "SoundCloud" to { if (s.searchSoundcloud) soundcloud.search(query) else emptyList() },
+        )
+        return combine(collectSearchSources(sources) { onPartial(combine(it)) })
     }
 
     suspend fun loadCollection(item: CollectionSearchResult): List<Track> = when (item.source) {

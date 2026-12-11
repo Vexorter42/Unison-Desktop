@@ -99,7 +99,12 @@ fun SearchScreen(state: SearchState, openCollection: (CollectionSearchResult) ->
         job = scope.launch {
             graph.searchHistory.add(q)
             state.loading = true
-            val r = graph.search.search(q, state.category)
+            state.results = SearchResult()
+            state.errors = emptyList()
+            val r = graph.search.search(q, state.category) { partial ->
+                state.results = partial
+                state.errors = partial.errors
+            }
             state.results = r
             state.errors = r.errors
             state.loading = false
