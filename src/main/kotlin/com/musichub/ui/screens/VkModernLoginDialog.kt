@@ -44,7 +44,7 @@ import kotlinx.coroutines.withContext
 @Composable
 internal fun VkModernLoginDialog(onDismiss: () -> Unit) {
     val graph = LocalGraph.current
-    val auth = remember { VkModernAuth(graph.http, VkTestConfig.secret) }
+    val auth = remember { VkModernAuth(graph.vkHttp, VkTestConfig.secret) }
     val scope = rememberCoroutineScope()
     var login by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }

@@ -51,7 +51,8 @@ class AppGraph {
 
     val settings = SettingsRepository()
     val yandex = YandexApi(http, settings)
-    val vk = VkApi(http, settings)
+    internal val vkHttp = com.musichub.vk.vkSafeClient(http)
+    val vk = VkApi(vkHttp, settings)
     val youtube = YouTubeApi()
     val soundcloud = SoundCloudApi()
     val ytMusic = YtMusicApi(http) { settings.current.ytCookie }
