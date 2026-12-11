@@ -28,7 +28,7 @@ class PlayerSearchActionsTest {
         val track = Track(Source.LOCAL, "missing-test-track", "MONTAGEM ZETORIA XST", "XST, DJ K3YVE, ZxK",
             artistNames = listOf("XST", "DJ K3YVE", "ZxK"))
         try {
-            runDesktopComposeUiTest(width = 1200, height = 180, testTimeout = kotlin.time.Duration.parse("20s")) {
+            runDesktopComposeUiTest(width = 1200, height = 600, testTimeout = kotlin.time.Duration.parse("20s")) {
                 setContent {
                     CompositionLocalProvider(LocalGraph provides graph, LocalEngine provides engine) {
                         PlayerBar(SidePanel.NONE, onPanel = {}, onOpenPlayer = {}, onOpenEqualizer = {})
@@ -42,6 +42,7 @@ class PlayerSearchActionsTest {
                 graph.pendingSearch.value = null
                 onNodeWithText("XST, DJ K3YVE, ZxK").performClick()
                 onNodeWithText("XST").performClick()
+                waitUntil(timeoutMillis = 5000) { graph.pendingSearch.value != null }
                 assertEquals(SearchCategory.ARTISTS, graph.pendingSearch.value?.category)
                 assertEquals("XST", graph.pendingSearch.value?.query)
             }
