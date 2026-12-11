@@ -137,7 +137,7 @@ fun SettingsScreen() {
                 onLogout = { set { it.copy(vkToken = null, vkUserId = null, vkName = null, vkModern = false) } },
             )
             if (VkTestConfig.enabled && !s.vkLoggedIn) {
-                GlassButton("Вход ВК — тест без Kate", onClick = { showVkTest = true })
+                GlassButton("Войти в ВК", onClick = { showVkTest = true })
             }
             Spacer(Modifier.height(14.dp))
             AccountCard(

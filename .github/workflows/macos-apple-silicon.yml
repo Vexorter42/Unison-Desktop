@@ -22,6 +22,8 @@ permissions:
 jobs:
   package:
     runs-on: ${{ inputs.runner || 'macos-15' }}
+    env:
+      UNISON_VK_TEST_CLIENT_SECRET: ${{ secrets.UNISON_VK_CLIENT_PARAMETER }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -31,6 +33,13 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v4
+      - name: Test macOS keychain integration
+        run: |
+          security create-keychain -p unison-ci-test "$RUNNER_TEMP/unison-test.keychain-db"
+          security default-keychain -s "$RUNNER_TEMP/unison-test.keychain-db"
+          security unlock-keychain -p unison-ci-test "$RUNNER_TEMP/unison-test.keychain-db"
+          chmod +x gradlew
+          UNISON_KEYCHAIN_TEST=1 ./gradlew test --tests com.musichub.vk.VkSessionVaultTest --console=plain
       - name: Install build-time VLC for Apple Silicon
         run: |
           brew install --cask vlc

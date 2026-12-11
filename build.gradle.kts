@@ -10,6 +10,26 @@ plugins {
 // Версию поднимает scripts/release.sh; приложение сравнивает её с последним релизом на GitHub
 val appVersion = "0.2.6"
 
+// The VK client parameter is supplied by the release environment, never committed to Git.
+val vkClientParameter = providers.environmentVariable("UNISON_VK_TEST_CLIENT_SECRET").orElse("")
+val vkConfigDirectory = layout.buildDirectory.dir("generated/vk-config")
+val generateVkConfig by tasks.registering {
+    inputs.property("vkClientParameter", vkClientParameter)
+    outputs.dir(vkConfigDirectory)
+    doLast {
+        val value = vkClientParameter.get()
+        require(value.matches(Regex("[A-Za-z0-9]*")))
+        vkConfigDirectory.get().file("unison-vk-client.txt").asFile.apply {
+            parentFile.mkdirs()
+            writeText(value, Charsets.UTF_8)
+        }
+    }
+}
+tasks.processResources {
+    dependsOn(generateVkConfig)
+    from(vkConfigDirectory)
+}
+
 kotlin {
     jvmToolchain(21)
 }

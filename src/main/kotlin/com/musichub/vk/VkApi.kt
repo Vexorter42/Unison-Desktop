@@ -77,7 +77,7 @@ class VkApi(private val http: Call.Factory, private val settings: SettingsReposi
 
     private fun callInternal(method: String, params: Map<String, String>, token: String?, modern: Boolean): JsonElement {
         token ?: throw VkException(5, "Войдите во ВКонтакте в настройках")
-        val requestToken = if (modern && token.startsWith("dpapi-v1:")) {
+        val requestToken = if (modern && (token.startsWith("dpapi-v1:") || token.startsWith("keychain-v1:"))) {
             runCatching { VkTestConfig.decrypt(token) }.getOrElse { throw VkException(5, "Не удалось прочитать сессию ВК — войдите заново") }
         } else token
         val body = FormBody.Builder().apply {

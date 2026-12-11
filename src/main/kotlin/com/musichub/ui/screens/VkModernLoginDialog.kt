@@ -82,9 +82,8 @@ internal fun VkModernLoginDialog(onDismiss: () -> Unit) {
                     password = ""
                     val (id, name) = graph.vk.profile(session.token, modern = true)
                     check(id == session.userId) { "ВК вернул другой аккаунт" }
-                    val encrypted = VkTestConfig.encrypt(session.token)
-                    // The isolated test profile should report VK failures instead of playing an alternative.
-                    graph.settings.update { it.copy(vkToken = encrypted, vkUserId = id, vkName = name, vkModern = true, fallbackToOthers = false) }
+                    val encrypted = withContext(Dispatchers.IO) { VkTestConfig.encrypt(session.token) }
+                    graph.settings.update { it.copy(vkToken = encrypted, vkUserId = id, vkName = name, vkModern = true) }
                     onDismiss()
                 }
             } catch (e: VkModernBrowserChallenge) {
@@ -141,7 +140,7 @@ internal fun VkModernLoginDialog(onDismiss: () -> Unit) {
 
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
-        title = { Text("Вход ВК — тест") },
+        title = { Text("Вход ВК") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Неофициальный вход. Данные вводятся в Unison и отправляются непосредственно VK; пароль не сохраняется.")
