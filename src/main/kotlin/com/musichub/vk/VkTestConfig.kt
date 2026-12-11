@@ -11,6 +11,7 @@ internal object VkTestConfig {
     private val isMac: Boolean get() = System.getProperty("os.name").startsWith("Mac", ignoreCase = true)
     val enabled: Boolean get() = secret.isNotBlank() && (isMac || System.getProperty("os.name").startsWith("Windows", ignoreCase = true))
     fun encrypt(token: String): String = if (isMac) MacVkSessionVault().encrypt(token) else "dpapi-v1:" + Base64.getEncoder().encodeToString(Crypt32Util.cryptProtectData(token.toByteArray(Charsets.UTF_8)))
+    fun delete(value: String?) { if (isMac && value?.startsWith("keychain-v1:") == true) MacVkSessionVault().delete(value) }
     fun decrypt(value: String): String {
         if (isMac && value.startsWith("keychain-v1:")) return MacVkSessionVault().decrypt(value)
         require(value.startsWith("dpapi-v1:")) { "Не удалось прочитать сессию ВК" }

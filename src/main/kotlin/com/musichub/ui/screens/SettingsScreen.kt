@@ -75,6 +75,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.awt.Desktop
 import java.net.URI
 import java.time.LocalDate
@@ -134,7 +136,16 @@ fun SettingsScreen() {
                     val (id, name) = graph.vk.profile(token)
                     graph.settings.update { it.copy(vkToken = token, vkUserId = id, vkName = name, vkModern = false) }
                 },
-                onLogout = { set { it.copy(vkToken = null, vkUserId = null, vkName = null, vkModern = false) } },
+                onLogout = {
+                    val token = s.vkToken
+                    graph.scope.launch {
+                        try {
+                            withContext(Dispatchers.IO) { VkTestConfig.delete(token) }
+                            graph.settings.update { it.copy(vkToken = null, vkUserId = null, vkName = null, vkModern = false) }
+                        } catch (e: CancellationException) { throw e }
+                        catch (_: Exception) { graph.engine?.notify("Не удалось удалить сессию ВК из Связки ключей") }
+                    }
+                },
             )
             if (VkTestConfig.enabled && !s.vkLoggedIn) {
                 GlassButton("Войти в ВК", onClick = { showVkTest = true })

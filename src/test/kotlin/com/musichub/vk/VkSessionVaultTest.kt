@@ -11,10 +11,13 @@ class VkSessionVaultTest {
         val vault = MacVkSessionVault(object : VkKeychain {
             override fun put(account: String, value: String) { entries[account] = value }
             override fun get(account: String) = entries.getValue(account)
+            override fun delete(account: String) { entries.remove(account) }
         })
         val saved = vault.encrypt("sample-token")
         assertNotEquals("sample-token", saved)
         assertEquals("sample-token", vault.decrypt(saved))
+        vault.delete(saved)
+        assertFailsWith<NoSuchElementException> { vault.decrypt(saved) }
         assertFailsWith<IllegalArgumentException> { vault.decrypt("dpapi-v1:invalid") }
     }
 
@@ -24,5 +27,7 @@ class VkSessionVaultTest {
         val vault = MacVkSessionVault()
         val reference = vault.encrypt("synthetic-vk-token")
         assertEquals("synthetic-vk-token", vault.decrypt(reference))
+        vault.delete(reference)
+        assertFailsWith<IllegalStateException> { vault.decrypt(reference) }
     }
 }
