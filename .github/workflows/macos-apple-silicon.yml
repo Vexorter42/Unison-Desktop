@@ -50,7 +50,9 @@ jobs:
           test "$(uname -m)" = arm64
           bash scripts/create-macos-icon.sh
           chmod +x gradlew
-          if ! ./gradlew packageDmg --console=plain; then
+          extra_args=()
+          if [ -z "${{ inputs.release_tag }}" ]; then extra_args+=("-PallowMissingVkClient=true"); fi
+          if ! ./gradlew packageDmg "${extra_args[@]}" --console=plain; then
             find build/compose/logs -type f -maxdepth 4 -print -exec cat {} \;
             exit 1
           fi

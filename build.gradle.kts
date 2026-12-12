@@ -8,7 +8,7 @@ plugins {
 }
 
 // Версию поднимает scripts/release.sh; приложение сравнивает её с последним релизом на GitHub
-val appVersion = "0.2.6"
+val appVersion = "0.2.7"
 
 // The VK client parameter is supplied by the release environment, never committed to Git.
 val vkClientParameter = providers.environmentVariable("UNISON_VK_TEST_CLIENT_SECRET").orElse("")
@@ -28,6 +28,14 @@ val generateVkConfig by tasks.registering {
 tasks.processResources {
     dependsOn(generateVkConfig)
     from(vkConfigDirectory)
+}
+
+tasks.matching { it.name in setOf("packageMsi", "packageExe", "packageDmg") }.configureEach {
+    doFirst {
+        check(vkClientParameter.get().isNotBlank() || project.findProperty("allowMissingVkClient") == "true") {
+            "Для релиза не настроен параметр клиента ВК; для локальной проверки без входа используйте -PallowMissingVkClient=true"
+        }
+    }
 }
 
 kotlin {
