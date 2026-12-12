@@ -220,7 +220,7 @@ fun SearchScreen(state: SearchState, openCollection: (CollectionSearchResult) ->
                     }
                 }
             }
-            state.searched && !state.loading -> Hint("Ничего не нашлось")
+            state.searched && !state.loading -> Hint(if (state.errors.isNotEmpty()) "Не удалось выполнить поиск" else "Ничего не нашлось")
             !state.searched -> Hint("Одинаковые треки из разных сервисов склеиваются в одну строку — значки показывают, где ещё он есть")
         }
     }
