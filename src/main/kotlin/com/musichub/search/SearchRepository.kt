@@ -19,15 +19,16 @@ class SearchRepository(
     private val soundcloud: SoundCloudApi,
     private val settings: SettingsRepository,
 ) {
-    suspend fun search(query: String, category: SearchCategory = SearchCategory.TRACKS, onPartial: (SearchResult) -> Unit = {}): SearchResult = coroutineScope {
+    suspend fun search(query: String, category: SearchCategory = SearchCategory.TRACKS, source: Source? = null, onPartial: (SearchResult) -> Unit = {}): SearchResult = coroutineScope {
         val s = settings.current
+        val requested = searchSourcesFor(category, source, s.searchVk, s.searchYoutube, s.searchSoundcloud)
         when (category) {
-            SearchCategory.TRACKS -> searchTracks(query, s, onPartial)
+            SearchCategory.TRACKS -> searchTracks(query, s, requested, source != null, onPartial)
             SearchCategory.ARTISTS -> {
-                val sources: List<Pair<String, suspend () -> List<ArtistSearchResult>>> = listOf(
-                    "Яндекс" to { yandex.searchArtists(query) },
-                    "YouTube" to { if (s.searchYoutube) youtube.searchArtists(query) else emptyList() },
-                )
+                val sources: List<Pair<String, suspend () -> List<ArtistSearchResult>>> = buildList {
+                    if (Source.YANDEX in requested) add("Яндекс" to { yandex.searchArtists(query) })
+                    if (Source.YOUTUBE in requested) add("YouTube" to { youtube.searchArtists(query) })
+                }
                 searchSources(sources, onPartial) { results ->
                 SearchResult(
                     artists = SearchRelevance.rank(query, results.flatMap { it.second.getOrDefault(emptyList()) }.distinctBy { "${it.source}:${it.id}" }) { it.name },
@@ -36,10 +37,10 @@ class SearchRepository(
                 }
             }
             SearchCategory.ALBUMS -> {
-                val sources: List<Pair<String, suspend () -> List<CollectionSearchResult>>> = listOf(
-                    "Яндекс" to { yandex.searchAlbums(query) },
-                    "YouTube" to { if (s.searchYoutube) youtube.searchAlbums(query) else emptyList() },
-                )
+                val sources: List<Pair<String, suspend () -> List<CollectionSearchResult>>> = buildList {
+                    if (Source.YANDEX in requested) add("Яндекс" to { yandex.searchAlbums(query) })
+                    if (Source.YOUTUBE in requested) add("YouTube" to { youtube.searchAlbums(query) })
+                }
                 searchSources(sources, onPartial) { results ->
                 SearchResult(
                     albums = results.flatMap { it.second.getOrDefault(emptyList()) }.distinctBy { "${it.source}:${it.id}" },
@@ -48,10 +49,10 @@ class SearchRepository(
                 }
             }
             SearchCategory.PLAYLISTS -> {
-                val sources: List<Pair<String, suspend () -> List<CollectionSearchResult>>> = listOf(
-                    "Яндекс" to { yandex.searchPlaylists(query) },
-                    "YouTube" to { if (s.searchYoutube) youtube.searchPlaylists(query) else emptyList() },
-                )
+                val sources: List<Pair<String, suspend () -> List<CollectionSearchResult>>> = buildList {
+                    if (Source.YANDEX in requested) add("Яндекс" to { yandex.searchPlaylists(query) })
+                    if (Source.YOUTUBE in requested) add("YouTube" to { youtube.searchPlaylists(query) })
+                }
                 searchSources(sources, onPartial) { results ->
                 SearchResult(
                     playlists = results.flatMap { it.second.getOrDefault(emptyList()) }.distinctBy { "${it.source}:${it.id}" },
@@ -68,7 +69,7 @@ class SearchRepository(
         combine: (List<Pair<String, Result<T>>>) -> SearchResult,
     ): SearchResult = combine(collectSearchSources(sources) { onPartial(combine(it)) })
 
-    private suspend fun searchTracks(query: String, s: com.musichub.data.AppSettings, onPartial: (SearchResult) -> Unit): SearchResult {
+    private suspend fun searchTracks(query: String, s: com.musichub.data.AppSettings, requested: List<Source>, explicitlySelected: Boolean, onPartial: (SearchResult) -> Unit): SearchResult {
         fun combine(results: List<Pair<String, Result<List<Track>>>>): SearchResult {
         var merged = emptyList<Track>()
         for ((_, r) in results) merged = merge(merged, r.getOrDefault(emptyList()))
@@ -77,12 +78,16 @@ class SearchRepository(
             errors = results.mapNotNull { (name, r) -> r.exceptionOrNull()?.let { "$name: ${it.message}" } },
         )
         }
-        val sources: List<Pair<String, suspend () -> List<Track>>> = listOf(
-            "Яндекс" to { yandex.search(query) },
-            "ВК" to { if (s.searchVk && s.vkLoggedIn) vk.search(query) else emptyList() },
-            "YouTube" to { if (s.searchYoutube) youtube.search(query) else emptyList() },
-            "SoundCloud" to { if (s.searchSoundcloud) soundcloud.search(query) else emptyList() },
-        )
+        val sources: List<Pair<String, suspend () -> List<Track>>> = buildList {
+            if (Source.YANDEX in requested) add("Яндекс" to { yandex.search(query) })
+            if (Source.VK in requested) add("ВК" to {
+                if (s.vkLoggedIn) vk.search(query)
+                else if (explicitlySelected) throw IllegalStateException("Войдите во ВКонтакте в настройках")
+                else emptyList()
+            })
+            if (Source.YOUTUBE in requested) add("YouTube" to { youtube.search(query) })
+            if (Source.SOUNDCLOUD in requested) add("SoundCloud" to { soundcloud.search(query) })
+        }
         return combine(collectSearchSources(sources) { onPartial(combine(it)) })
     }
 

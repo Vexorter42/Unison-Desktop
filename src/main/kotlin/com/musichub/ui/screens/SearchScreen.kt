@@ -2,6 +2,8 @@ package com.musichub.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -51,10 +53,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.musichub.data.model.Track
+import com.musichub.data.model.Source
 import com.musichub.search.CollectionSearchResult
 import com.musichub.search.SearchCategory
 import com.musichub.search.SearchRequest
 import com.musichub.search.SearchResult
+import com.musichub.search.supportedSearchSources
 import com.musichub.ui.Hint
 import com.musichub.ui.LocalEngine
 import com.musichub.ui.LocalGraph
@@ -68,6 +72,7 @@ import kotlinx.coroutines.launch
 class SearchState {
     var query by mutableStateOf("")
     var category by mutableStateOf(SearchCategory.TRACKS)
+    var source by mutableStateOf<Source?>(null)
     var results by mutableStateOf(SearchResult())
     var errors by mutableStateOf<List<String>>(emptyList())
     var loading by mutableStateOf(false)
@@ -77,6 +82,7 @@ class SearchState {
 
     fun open(request: SearchRequest) {
         category = request.category
+        if (source != null && source !in supportedSearchSources(category)) source = null
         query = request.query
         autoRun++
     }
@@ -90,18 +96,21 @@ fun SearchScreen(state: SearchState, openCollection: (CollectionSearchResult) ->
     val scope = rememberCoroutineScope()
     var job by remember { mutableStateOf<Job?>(null) }
     val focus = remember { FocusRequester() }
+    val displayedTracks = state.results.tracks
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
 
     fun run() {
         val q = state.query.trim()
         if (q.isEmpty()) return
+        val category = state.category
+        val source = state.source
         job?.cancel()
         job = scope.launch {
             graph.searchHistory.add(q)
             state.loading = true
             state.results = SearchResult()
             state.errors = emptyList()
-            val r = graph.search.search(q, state.category) { partial ->
+            val r = graph.search.search(q, category, source) { partial ->
                 state.results = partial
                 state.errors = partial.errors
             }
@@ -150,9 +159,15 @@ fun SearchScreen(state: SearchState, openCollection: (CollectionSearchResult) ->
             SearchCategory.entries.forEach { category ->
                 com.musichub.ui.GlassChip(category.label, selected = state.category == category) {
                     state.category = category
+                    if (state.source != null && state.source !in supportedSearchSources(category)) state.source = null
                     run()
                 }
             }
+        }
+        Spacer(Modifier.height(8.dp))
+        SearchSourceSelector(state.category, state.source) { selected ->
+            state.source = selected
+            run()
         }
         Spacer(Modifier.height(8.dp))
         when {
@@ -179,10 +194,10 @@ fun SearchScreen(state: SearchState, openCollection: (CollectionSearchResult) ->
             }
             state.results.tracks.isNotEmpty() || state.results.artists.isNotEmpty() || state.results.albums.isNotEmpty() || state.results.playlists.isNotEmpty() -> LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
                 when (state.category) {
-                    SearchCategory.TRACKS -> itemsIndexed(state.results.tracks, key = { _, t -> t.key }) { i, t ->
+                    SearchCategory.TRACKS -> itemsIndexed(displayedTracks, key = { _, t -> t.key }) { i, t ->
                         TrackRow(t, index = i, onPlay = {
                             if (graph.settings.current.radioFromSearch) engine.startRadio(t)
-                            else engine.playTracks(state.results.tracks, i)
+                            else engine.playTracks(displayedTracks, i)
                         })
                     }
                     SearchCategory.ARTISTS -> itemsIndexed(state.results.artists, key = { _, a -> "${a.source}:${a.id}" }) { _, artist ->
@@ -207,6 +222,16 @@ fun SearchScreen(state: SearchState, openCollection: (CollectionSearchResult) ->
             }
             state.searched && !state.loading -> Hint("Ничего не нашлось")
             !state.searched -> Hint("Одинаковые треки из разных сервисов склеиваются в одну строку — значки показывают, где ещё он есть")
+        }
+    }
+}
+
+@Composable
+internal fun SearchSourceSelector(category: SearchCategory, selected: Source?, onSelect: (Source?) -> Unit) {
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        com.musichub.ui.GlassChip("Все", selected = selected == null) { onSelect(null) }
+        supportedSearchSources(category).forEach { source ->
+            com.musichub.ui.GlassChip(source.label, selected = selected == source) { onSelect(source) }
         }
     }
 }
