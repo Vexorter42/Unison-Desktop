@@ -8,7 +8,7 @@ plugins {
 }
 
 // Версию поднимает scripts/release.sh; приложение сравнивает её с последним релизом на GitHub
-val appVersion = "0.2.7"
+val appVersion = "0.2.8"
 
 // The VK client parameter is supplied by the release environment, never committed to Git.
 val vkClientParameter = providers.environmentVariable("UNISON_VK_TEST_CLIENT_SECRET").orElse("")

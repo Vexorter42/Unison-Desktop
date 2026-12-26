@@ -18,6 +18,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeDown
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -45,6 +48,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -190,9 +198,47 @@ fun FullPlayer(onBack: () -> Unit) {
                             engine.notify(if (copyTrackForSharing(track)) "Трек скопирован для отправки" else "Не удалось скопировать трек")
                         }, tint = muted, size = 44.dp)
                     }
+                    FullPlayerVolumeControl(state.volume, engine::setVolume)
                 }
             }
         }
     }
     if (artistDialog) ArtistSearchDialog(track, onPick = { artistDialog = false; graph.pendingSearch.value = SearchRequest.forArtist(it) }, onDismiss = { artistDialog = false })
+}
+
+@Composable
+internal fun FullPlayerVolumeControl(volume: Int, onVolumeChange: (Int) -> Unit) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    var beforeMute by remember { mutableStateOf(80) }
+    Row(
+        Modifier.fillMaxWidth().padding(top = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        GlassIconButton(
+            when {
+                volume == 0 -> Icons.AutoMirrored.Rounded.VolumeOff
+                volume < 50 -> Icons.AutoMirrored.Rounded.VolumeDown
+                else -> Icons.AutoMirrored.Rounded.VolumeUp
+            },
+            if (volume == 0) "Включить звук" else "Выключить звук",
+            onClick = {
+                if (volume > 0) {
+                    beforeMute = volume
+                    onVolumeChange(0)
+                } else onVolumeChange(beforeMute.coerceAtLeast(10))
+            },
+            tint = muted,
+        )
+        ThinSlider(
+            value = volume / 100f,
+            onValueChange = { onVolumeChange((it * 100).toInt()) },
+            modifier = Modifier.width(150.dp).semantics {
+                contentDescription = "Громкость большого плеера"
+                progressBarRangeInfo = ProgressBarRangeInfo(volume / 100f, 0f..1f)
+                setProgress { onVolumeChange((it.coerceIn(0f, 1f) * 100).toInt()); true }
+            },
+        )
+        Text("${volume}%", color = muted, fontSize = 12.sp, modifier = Modifier.padding(start = 12.dp))
+    }
 }

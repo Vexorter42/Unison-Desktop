@@ -17,7 +17,8 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 
 data class CloudSyncResult(val bytes: Int, val restored: Boolean)
-data class SyncStatus(val active: Boolean = false, val error: String? = null)
+data class SyncStatus(val active: Boolean = false, val error: String? = null, val sessionExpired: Boolean = false)
+private class SessionExpiredException : IllegalStateException("Сессия истекла или была отозвана. Войди снова.")
 
 /** Private Unison account API and revision-checked backup sync. */
 class UnisonAccountSync(private val graph: AppGraph) {
@@ -58,7 +59,7 @@ class UnisonAccountSync(private val graph: AppGraph) {
             _status.value = SyncStatus()
             throw e
         } catch (e: Exception) {
-            _status.value = SyncStatus(error = e.message ?: "Не удалось синхронизировать")
+            _status.value = SyncStatus(error = e.message ?: "Не удалось синхронизировать", sessionExpired = e is SessionExpiredException)
             throw e
         }
     }
@@ -77,7 +78,7 @@ class UnisonAccountSync(private val graph: AppGraph) {
                     etag = response.header("ETag") ?: error("Сервер не прислал версию копии")
                 }
                 404 -> Unit
-                401 -> error("Сессия истекла. Войди снова.")
+                401 -> throw SessionExpiredException()
                 else -> error(response.errorMessage("Не удалось получить данные"))
             }
         }
@@ -92,7 +93,7 @@ class UnisonAccountSync(private val graph: AppGraph) {
             graph.http.newCall(put).execute().use { response ->
                 when (response.code) {
                     204 -> CloudSyncResult(merged.size, remote != null)
-                    401 -> error("Сессия истекла. Войди снова.")
+                    401 -> throw SessionExpiredException()
                     409 -> error("Данные изменились на другом устройстве. Нажми синхронизацию ещё раз.")
                     else -> error(response.errorMessage("Не удалось сохранить копию"))
                 }

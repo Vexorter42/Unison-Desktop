@@ -40,7 +40,7 @@ fun PrivateAccountDialog(onDismiss: () -> Unit) {
     var password by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
-    val connected = settings.cloudUsername != null && settings.cloudToken != null
+    val connected = settings.cloudUsername != null && settings.cloudToken != null && !sync.sessionExpired
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -48,6 +48,9 @@ fun PrivateAccountDialog(onDismiss: () -> Unit) {
         text = {
             Column {
                 Text("Закрытый аккаунт Unison для друзей. Логины создаёт владелец сервера.", style = MaterialTheme.typography.bodySmall)
+                if (sync.sessionExpired) Text("Сессия истекла или была отозвана. Войди снова.",
+                    color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(top = 8.dp))
                 if (!connected) OutlinedTextField(username, { username = it }, label = { Text("Имя пользователя") }, singleLine = true,
                     modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
                 if (!connected) {

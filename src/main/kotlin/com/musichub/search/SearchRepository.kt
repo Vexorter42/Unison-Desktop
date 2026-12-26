@@ -32,7 +32,7 @@ class SearchRepository(
                 searchSources(sources, onPartial) { results ->
                 SearchResult(
                     artists = SearchRelevance.rank(query, results.flatMap { it.second.getOrDefault(emptyList()) }.distinctBy { "${it.source}:${it.id}" }) { it.name },
-                    errors = results.mapNotNull { (name, r) -> r.exceptionOrNull()?.let { "$name: ${it.message}" } },
+                    errors = results.mapNotNull { (name, r) -> r.exceptionOrNull()?.let { searchErrorMessage(name, it) } },
                 )
                 }
             }
@@ -44,7 +44,7 @@ class SearchRepository(
                 searchSources(sources, onPartial) { results ->
                 SearchResult(
                     albums = results.flatMap { it.second.getOrDefault(emptyList()) }.distinctBy { "${it.source}:${it.id}" },
-                    errors = results.mapNotNull { (name, r) -> r.exceptionOrNull()?.let { "$name: ${it.message}" } },
+                    errors = results.mapNotNull { (name, r) -> r.exceptionOrNull()?.let { searchErrorMessage(name, it) } },
                 )
                 }
             }
@@ -56,7 +56,7 @@ class SearchRepository(
                 searchSources(sources, onPartial) { results ->
                 SearchResult(
                     playlists = results.flatMap { it.second.getOrDefault(emptyList()) }.distinctBy { "${it.source}:${it.id}" },
-                    errors = results.mapNotNull { (name, r) -> r.exceptionOrNull()?.let { "$name: ${it.message}" } },
+                    errors = results.mapNotNull { (name, r) -> r.exceptionOrNull()?.let { searchErrorMessage(name, it) } },
                 )
                 }
             }
@@ -75,7 +75,7 @@ class SearchRepository(
         for ((_, r) in results) merged = merge(merged, r.getOrDefault(emptyList()))
         return SearchResult(
             tracks = SearchRelevance.rankTracks(query, merged),
-            errors = results.mapNotNull { (name, r) -> r.exceptionOrNull()?.let { "$name: ${it.message}" } },
+            errors = results.mapNotNull { (name, r) -> r.exceptionOrNull()?.let { searchErrorMessage(name, it) } },
         )
         }
         val sources: List<Pair<String, suspend () -> List<Track>>> = buildList {
